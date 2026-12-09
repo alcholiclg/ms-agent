@@ -394,6 +394,7 @@
     "installedCount": "{count} skills installed",
     "alreadyInstalled": "Installed",
     "nameConflict": "Name already exists",
+    "nameMismatch": "Skill names do not match. Cannot link this source.",
     "sourceConflict": "Conflicting source",
     "retryFailed": "Retry failed items",
     "partial": "{success} installed, {failed} failed",

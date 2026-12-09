@@ -454,6 +454,25 @@ class SkillManagementService:
         return await complete_io(self._prepare_link, scope, runtime_skill_id,
                                  source_snapshot_id, candidate_id)
 
+    @staticmethod
+    def _validate_link_name(local: Path, candidate: Path, runtime_id: str,
+                            source: ManagedSource) -> str:
+        parser = SkillLoader().parser
+        metadata = parser.parse_yaml_frontmatter(
+            (local / 'SKILL.md').read_text('utf-8')) or {}
+        local_name = str(metadata.get('name') or runtime_id).strip()
+        metadata = parser.parse_yaml_frontmatter(
+            (candidate / 'SKILL.md').read_text('utf-8')) or {}
+        # Match discovery's fallback, not the temporary snapshot directory.
+        source_name = str(
+            metadata.get('name') or Path(source.subdir).name
+            or source.repository.split('/')[-1]).strip()
+        if local_name != source_name:
+            raise SkillManagementError(
+                'NAME_MISMATCH',
+                'Skill names do not match. Cannot link this source.')
+        return source_name
+
     def _prepare_link(self, scope, runtime_id, snapshot, candidate_id):
         if runtime_id == '.' or '/' in runtime_id or relative_path(
                 runtime_id).as_posix() != runtime_id:
@@ -684,6 +703,11 @@ class SkillManagementService:
             metadata = loader.parser.parse_yaml_frontmatter(
                 skill.content) or {}
             name = str(metadata.get('name') or row['runtime_skill_id'])
+            if kind == 'link':
+                name = self._validate_link_name(item_folder / 'before',
+                                                item_folder / 'candidate',
+                                                row['runtime_skill_id'],
+                                                source)
             item = PlanItem(
                 item_id, row['runtime_skill_id'], name, source, digest,
                 local_digest, identity, row['generation'], local,
@@ -818,6 +842,11 @@ class SkillManagementService:
                 if manifest(target)[0] != item['local_digest']:
                     raise SkillManagementError(
                         'PLAN_STALE', 'Content changed. Review again.')
+                # Also reject mismatched plans prepared before this validation
+                # was introduced; explicit replacement cannot bypass it.
+                self._validate_link_name(target, candidate,
+                                         item['runtime_skill_id'],
+                                         ManagedSource(**item['source']))
                 if item['local_status'] != 'clean' and policy != 'replace':
                     raise SkillManagementError(
                         'BASELINE_UNKNOWN',
