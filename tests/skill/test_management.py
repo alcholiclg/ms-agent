@@ -132,6 +132,57 @@ async def install(service, scope):
     return result
 
 
+def test_management_skips_safety_scan_and_accepts_legacy_plans(
+        setup, monkeypatch):
+
+    def scan(*args, **kwargs):
+        pytest.fail('Skill management must not run safety scans')
+
+    monkeypatch.setattr('ms_agent.skill.safety.SkillSafetyScanner.scan_skill',
+                        scan)
+
+    async def run():
+        service, provider, scope = setup
+        write_skill(provider.root, text='model.eval()')
+        preview = await service.inspect_source(scope, 'source')
+        plan = await service.prepare_install(scope, preview.id,
+                                             [preview.candidates[0].id])
+        assert plan.items[0].safety is None
+        # Persisted plans from an older server may still carry findings.
+        record_path = service.root / 'plans' / plan.id / 'record.json'
+        record = json.loads(record_path.read_text())
+        record['items'][0]['safety'] = {
+            'risk_level': 'dangerous',
+            'findings': []
+        }
+        record_path.write_text(json.dumps(record))
+        result = await service.apply_plan(plan.id, request_id='legacy')
+        assert result[0].status == 'succeeded'
+        identity = result[0].installation_id
+
+        write_skill(provider.root, text='model.cuda().eval()')
+        updated = await service.prepare_update(scope, identity)
+        assert updated.items[0].safety is None
+        assert (await service.apply_plan(
+            updated.id, request_id='update'))[0].status == 'succeeded'
+        restored = await service.prepare_restore(scope, identity)
+        assert restored.items[0].safety is None
+        assert (await service.apply_plan(
+            restored.id, request_id='restore'))[0].status == 'succeeded'
+
+        project = SkillScope(str(provider.root.parent / 'project'))
+        write_skill(service.tree(project), text='Local version')
+        preview = await service.inspect_source(project, 'source')
+        linked = await service.prepare_link(project, 'sample', preview.id,
+                                            preview.candidates[0].id)
+        assert linked.items[0].safety is None
+        result = await service.apply_plan(
+            linked.id, request_id='link', local_changes_policy='replace')
+        assert result[0].status == 'succeeded'
+
+    asyncio.run(run())
+
+
 def test_install_update_restore_preserves_binary_disabled_and_local_customization(
         setup):
 

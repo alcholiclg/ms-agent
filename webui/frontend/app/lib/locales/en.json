@@ -434,8 +434,6 @@
     "retry": "Retry",
     "binary": "Binary or large file — text preview unavailable",
     "truncated": "Preview shortened",
-    "safetyReview": "Review required",
-    "safetyConsent": "I reviewed these findings and want to continue",
     "cancel": "Cancel",
     "busy": "Task running. Try again later.",
     "stale": "Content changed. Review again.",

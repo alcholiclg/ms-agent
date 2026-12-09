@@ -5,7 +5,7 @@ Manage skills from Settings or a project's Skills panel. Installation downloads 
 ## WebUI workflow
 
 1. Choose **Add skill → Install from link** and enter a GitHub repository/subdirectory or ModelScope Skill/collection URL.
-2. Choose global or project storage and select skills. Review any static scan findings before installing. Choose one candidate per conflicting name; installed skills cannot be overwritten here.
+2. Choose global or project storage and select skills. Choose one candidate per conflicting name; installed skills cannot be overwritten here.
 3. Click **Check for updates**, open an item in **Updates**, and review its file changes before confirming.
 4. To revert, select **Restore previous version** in the details menu. Only the latest pre-replacement files are retained, including local edits.
 

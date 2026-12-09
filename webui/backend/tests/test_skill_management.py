@@ -132,8 +132,14 @@ def test_api_collection_preview_selection_and_individual_sources(api, monkeypatc
     assert 'kind' not in skill['installation']['source']
 
 
-def test_api_install_update_local_replace_restore_and_delete(api):
+def test_api_install_update_local_replace_restore_and_delete(api, monkeypatch):
+    def scan(*args, **kwargs):
+        pytest.fail('Skill management must not run safety scans')
+
+    monkeypatch.setattr('ms_agent.skill.safety.SkillSafetyScanner.scan_skill', scan)
     client, source = api
+    source_path = source.root / 'fixture/SKILL.md'
+    source_path.write_text(source_path.read_text() + '\nmodel.eval()')
     skill = install(client)
     sid = skill['id']
     assert skill['installation']['source']['revision'] == source.revision
@@ -144,7 +150,7 @@ def test_api_install_update_local_replace_restore_and_delete(api):
         management.sdk_scope('global')) / 'fixture'
     (path / 'custom.md').write_text('Local notes')
     (source.root / 'fixture/SKILL.md'
-     ).write_text('---\nname: fixture\ndescription: Example\n---\nUpdated')
+     ).write_text('---\nname: fixture\ndescription: Example\n---\nUpdated\nmodel.cuda().eval()')
     source.revision = 'b' * 40
     check = operation(
         client,
@@ -169,7 +175,7 @@ def test_api_install_update_local_replace_restore_and_delete(api):
         client,
         client.post(
             f"/api/skills/plans/{plan['id']}/apply",
-            json={'request_id': 'safe'}))
+            json={'request_id': 'safe', 'acknowledge_risk': True}))
     assert response['result'][0]['error']['code'] == 'LOCAL_MODIFIED'
     assert (path / 'custom.md').exists()
     with SkillUseLease(

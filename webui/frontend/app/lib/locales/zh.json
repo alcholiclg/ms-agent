@@ -434,8 +434,6 @@
     "retry": "重试",
     "binary": "二进制或较大文件，无法预览文本",
     "truncated": "已省略部分变更",
-    "safetyReview": "需要检查",
-    "safetyConsent": "我已查看这些检查结果，确认继续",
     "cancel": "取消",
     "busy": "任务运行中，稍后重试",
     "stale": "内容已变化，请重新查看",

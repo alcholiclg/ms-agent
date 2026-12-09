@@ -416,7 +416,7 @@ class SkillManagementService:
                                                    item.runtime_skill_id,
                                                    item.name, source)
                     item.changes = changes(None, dst)
-                    item.safety = self._validate(dst)
+                    self._validate_package(dst)
                     plan.items.append(item)
                 atomic_write_json(folder / 'record.json', plan.to_dict())
                 return plan
@@ -424,16 +424,11 @@ class SkillManagementService:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise
 
-    def _validate(self, path):
-        from ms_agent.skill.safety import SkillSafetyScanner
+    def _validate_package(self, path):
         skill = SkillLoader().load_skills(str(path))
         if not skill:
             raise SkillManagementError('INVALID_PACKAGE',
                                        'Invalid SKILL.md content.')
-        report = SkillSafetyScanner(
-            cache_path=self.root / 'safety-cache.json',
-            cache_ttl=0).scan_skill(next(iter(skill.values())))
-        return asdict(report)
 
     def _local_state(self, scope, row):
         target = self.tree(scope) / row['runtime_skill_id']
@@ -716,9 +711,7 @@ class SkillManagementService:
                 changes(item_folder / 'before', item_folder / 'candidate'))
             if kind == 'link' and local_digest == digest:
                 item.local_status = 'clean'
-            item.safety = self._validate(item_folder / 'candidate')
-            if kind == 'link' and not item.changes:
-                item.safety = None  # Recording provenance does not introduce files.
+            self._validate_package(item_folder / 'candidate')
             plan.items.append(item)
             data = plan.to_dict()
             if kind == 'restore':
@@ -757,6 +750,7 @@ class SkillManagementService:
                          request_id,
                          acknowledge_risk=False,
                          on_progress=None):
+        """Apply a plan; acknowledge_risk is retained as an ignored legacy argument."""
         if local_changes_policy not in (
                 'abort', 'replace') or not request_id or len(request_id) > 128:
             raise SkillManagementError('INVALID_REQUEST',
@@ -767,8 +761,7 @@ class SkillManagementService:
             await asyncio.sleep(0)  # Cancellation between independent commits.
             try:
                 result = await complete_io(self._apply_item, plan_id, item.id,
-                                           local_changes_policy, request_id,
-                                           acknowledge_risk)
+                                           local_changes_policy, request_id)
             except asyncio.CancelledError:
                 if self.on_change:
                     self.on_change(plan.scope)
@@ -780,8 +773,7 @@ class SkillManagementService:
                 self.on_change(plan.scope)
         return results
 
-    def _apply_item(self, plan_id, item_id, policy, request_id,
-                    acknowledge_risk):
+    def _apply_item(self, plan_id, item_id, policy, request_id):
         folder = self._directory('plans', plan_id)
         with file_lock(folder):
             _, plan = self._load('plans', plan_id)
@@ -792,7 +784,7 @@ class SkillManagementService:
             scope = SkillScope(**plan['scope'])
             try:
                 result = self._commit(scope, plan, item, folder, policy,
-                                      acknowledge_risk, request_id)
+                                      request_id)
             except Exception as exc:
                 result = ItemResult(
                     item_id, 'failed', error=management_error(exc))
@@ -800,8 +792,7 @@ class SkillManagementService:
             atomic_write_json(folder / 'record.json', plan)
             return result
 
-    def _commit(self, scope, plan, item, folder, policy, acknowledge_risk,
-                request_id):
+    def _commit(self, scope, plan, item, folder, policy, request_id):
         tree = self.tree(scope)
         state = tree.parent / 'skill-state'
         records_path = self._records_path(scope)
@@ -811,11 +802,6 @@ class SkillManagementService:
         if manifest(candidate)[0] != item['candidate_digest']:
             raise SkillManagementError('PLAN_STALE',
                                        'The preview content changed.')
-        risk = (item.get('safety') or {}).get('risk_level')
-        if risk in ('warning', 'dangerous') and not acknowledge_risk:
-            raise SkillManagementError(
-                'SAFETY_REVIEW_REQUIRED',
-                'Review the Skill safety findings before installing.')
         target = tree / item['runtime_skill_id']
         with skill_mutation(tree), file_lock(records_path):
             self._recover_locked(scope)

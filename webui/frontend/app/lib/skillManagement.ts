@@ -37,7 +37,6 @@ export function skillErrorText(
     SOURCE_CONFLICT: text.sourceConflict,
     LOCAL_MODIFIED: text.overwriteNotice,
     BASELINE_UNKNOWN: text.unknownBaseline,
-    SAFETY_REVIEW_REQUIRED: text.safetyReview,
     INTERRUPTED: text.interrupted
   }
   return labels[code] || text.failed
