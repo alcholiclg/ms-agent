@@ -88,8 +88,19 @@ jobs:
           python .dev_scripts/webui/check_webui_release.py --tag "$RELEASE_TAG"
       - name: Install backend test dependencies
         if: steps.original.outputs.artifact_id == ''
+        env:
+          UV_INDEX: https://pypi.org/simple
+          UV_HTTP_TIMEOUT: '60'
         run: |
-          uv sync --project webui/backend --locked --inexact --extra local-embed
+          # Keep the locked versions and hashes, but avoid the source mirror's
+          # pinned download URLs on GitHub-hosted runners.
+          uv export --project webui/backend --locked --extra local-embed --no-emit-local \
+            --output-file "$RUNNER_TEMP/backend-test.txt" > /dev/null
+          uv venv --python 3.12 webui/backend/.venv
+          python_bin=webui/backend/.venv/bin/python
+          uv pip install --python "$python_bin" --require-hashes --no-deps -r "$RUNNER_TEMP/backend-test.txt"
+          uv pip install --python "$python_bin" --no-deps -e . -e webui/backend
+          uv pip check --python "$python_bin"
       - name: Install frontend tools for launcher tests
         if: steps.original.outputs.artifact_id == ''
         run: pnpm --dir webui/frontend install --frozen-lockfile
