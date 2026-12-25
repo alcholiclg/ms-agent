@@ -62,6 +62,23 @@ async function api(page, route, method = 'GET', body) {
 }
 
 async function exercise({ page, origin, instance }) {
+  if (process.platform === 'darwin') {
+    const { x, height } = await page.evaluate(() => {
+      const area = navigator.windowControlsOverlay.getTitlebarAreaRect()
+      return { x: area.x, height: area.height }
+    })
+    assert(x > 0 && height > 0, 'Expected native controls inside the content area')
+    const collapse = page.getByRole('button', { name: /^(Collapse|收起)$/ })
+    const expand = page.getByRole('button', { name: /^(Expand|展开)$/ })
+    const toggle = await collapse.boundingBox()
+    assert(toggle.x >= x && toggle.y >= 0 && toggle.y < height)
+    await collapse.click()
+    await expand.waitFor()
+    assert((await expand.boundingBox()).y >= height)
+    await expand.click()
+    await collapse.waitFor()
+    console.log('Native window controls clear both sidebar layouts')
+  }
   for (const route of ['models', 'appearance', 'personalization', 'search',
                         'mcp-skills?tab=mcps', 'mcp-skills?tab=skills']) {
     const res = await page.goto(origin + '/settings/' + route)
@@ -228,10 +245,17 @@ async function chat(page, origin) {
     await page.waitForURL(/\/sessions\//)
     const route = 'sessions/' + new URL(page.url()).pathname.split('/').pop()
     assert.equal((await api(page, route)).model_id, model.id)
-    const messages = await api(page, route + '/messages')
-    const last = messages.at(-1)
+    // SSE can render the final token before the SDK commits the message.
+    // Require the completed reply in storage before exporting or forking it.
+    let last
+    for (let attempt = 0; attempt < 50; attempt++) {
+      last = (await api(page, route + '/messages')).at(-1)
+      if (last?.role === 'assistant' && last.content.trim() === reply && Number.isInteger(last.fork_after_seq)) break
+      await new Promise(resolve => setTimeout(resolve, 200))
+    }
     assert.equal(last.role, 'assistant')
     assert.equal(last.content.trim(), reply)
+    assert(Number.isInteger(last.fork_after_seq))
     const exported = await page.evaluate(async ({ path, reply }) => {
       const result = await fetch('/api/' + path + '/export?format=markdown')
       return result.ok && (await result.text()).includes(reply)

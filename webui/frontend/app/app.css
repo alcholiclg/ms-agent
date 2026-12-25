@@ -41,6 +41,7 @@
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./components/layout/windowControls.css";
 
 /* ================================================================
  * MSA Design System → Tailwind v4 @theme token registration

@@ -61,7 +61,7 @@ export default function SettingsLayout() {
   return (
     <div className="flex h-screen gap-3 bg-msa-fill-1 p-3 md:gap-4 md:p-[24px]">
       {/* Left panel */}
-      <aside className="flex w-[64px] shrink-0 flex-col items-center rounded-2xl md:w-60 md:items-stretch">
+      <aside className="msa-settings-rail flex w-[64px] shrink-0 flex-col items-center rounded-2xl md:w-60 md:items-stretch">
         {/* Brand. No horizontal padding so the logo tile's left edge lines up
             with the nav rows' box edge below (one left-aligned column). */}
         <div className="flex items-center gap-3 py-3">

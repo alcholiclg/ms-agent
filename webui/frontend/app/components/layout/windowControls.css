@@ -1,0 +1,88 @@
+/* Without native window controls the variable is intentionally unset. The
+   browser, Windows and Linux keep the standard shell. Electron supplies these
+   dimensions in CSS pixels, so they track page zoom and native full screen. */
+:root {
+  --msa-controls: env(titlebar-area-x);
+  --msa-controls-height: max(44px, env(titlebar-area-height, 0px));
+}
+
+@container style(--msa-controls) {
+  /* Drag only empty space. Keep chat text, toolbars and dialogs interactive. */
+  body::before,
+  .msa-sidebar::before,
+  .msa-new-chat::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--msa-controls-height);
+    app-region: drag;
+    user-select: none;
+  }
+
+  body::before {
+    position: fixed;
+    height: 12px;
+  }
+
+  .msa-sidebar {
+    position: relative;
+    padding-top: var(--msa-controls-height);
+  }
+
+  .msa-compact-rail {
+    min-width: var(--msa-controls);
+  }
+
+  /* At very small zoom factors the native controls can be wider than
+     the rail. Keep enough space for the 32px toggle and its margins. */
+  .msa-expanded-rail,
+  .msa-expanded-rail > .msa-sidebar {
+    min-width: calc(var(--msa-controls) + 48px);
+  }
+
+  .msa-sidebar-toggle {
+    position: absolute;
+    top: calc(var(--msa-controls-height) / 2);
+    right: 16px;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: transparent;
+    app-region: no-drag;
+  }
+
+  .msa-sidebar-toggle:hover {
+    background: var(--msa-fill-3);
+  }
+
+  .msa-sidebar-toggle > img {
+    display: none;
+  }
+
+  .msa-sidebar-toggle > span {
+    opacity: 1;
+  }
+
+  .msa-settings-rail {
+    padding-top: max(0px, var(--msa-controls-height) - 24px);
+    app-region: drag;
+  }
+
+  .msa-settings-rail :is(nav, button) {
+    app-region: no-drag;
+  }
+
+  /* At higher zoom WebUI switches to its drawer layout. */
+  @media (width < 48rem) {
+    .msa-workspace {
+      padding-top: max(12px, var(--msa-controls-height));
+    }
+
+    .msa-drawer-toggle {
+      left: var(--msa-controls);
+      top: calc(var(--msa-controls-height) / 2 - 20px);
+      app-region: no-drag;
+    }
+  }
+}

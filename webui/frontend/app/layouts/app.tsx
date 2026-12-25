@@ -206,7 +206,7 @@ export default function AppLayout() {
         {/* Desktop sidebar (collapsible to compact icon-only mode) */}
         <div
           className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex ${
-            sidebarCollapsed ? 'md:w-[72px]' : 'md:w-72'
+            sidebarCollapsed ? 'msa-compact-rail md:w-[72px]' : 'msa-expanded-rail md:w-72'
           }`}
         >
           <Sidebar
@@ -243,14 +243,14 @@ export default function AppLayout() {
             lets that single sidebar gutter be the content's left inset. Mobile
             keeps the full padding: there is no sidebar (drawer), and the toggle
             below lives inside this padding. */}
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-[12px] md:pl-0">
+        <main className="msa-workspace relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-[12px] md:pl-0">
           {/* Mobile sidebar toggle — opens the drawer (small screens only) */}
           <IconButton
             variant="filled"
             size="lg"
             onClick={toggleSidebar}
             icon={<SidebarToggleIcon className="h-6 w-6 rotate-180" />}
-            className="absolute left-3 top-3 z-10 rounded-lg md:hidden"
+            className="msa-drawer-toggle absolute left-3 top-3 z-10 rounded-lg md:hidden"
           />
 
           <WorkspaceNavigationProvider>

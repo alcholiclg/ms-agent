@@ -126,9 +126,9 @@ export function Sidebar({
   return (
     <>
       <aside
-        className={`group/sidebar flex h-full shrink-0 flex-col overflow-hidden bg-msa-bg-2 transition-[width] duration-200 ease-out ${
+        className={`msa-sidebar group/sidebar flex h-full shrink-0 flex-col overflow-hidden bg-msa-bg-2 transition-[width] duration-200 ease-out ${
           collapsed
-            ? 'w-[72px] items-center gap-3 py-3'
+            ? 'msa-compact-rail w-[72px] items-center gap-3 py-3'
             : 'w-full gap-3 p-3 md:w-72'
         }`}
       >
@@ -152,6 +152,7 @@ export function Sidebar({
 
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/sidebar:opacity-100">
                     <IconButton
+                      aria-label={t.nav.expand}
                       variant="filled"
                       size="lg"
                       stopPropagation={false}
@@ -254,8 +255,10 @@ export function Sidebar({
                 {/* Logo / collapse toggle: on sidebar hover the logo morphs
                     into the collapse icon (same pattern as collapsed mode). */}
                 <Tooltip title={t.nav.collapse} placement="bottom">
-                  <div
-                    className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-msa-fill-0"
+                  <button
+                    type="button"
+                    aria-label={t.nav.collapse}
+                    className="msa-sidebar-toggle relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-2xl border-none bg-msa-fill-0 p-0"
                     onClick={onCollapse}
                   >
                     <img
@@ -264,10 +267,10 @@ export function Sidebar({
                       className="h-9.5 w-9.5 select-none transition-opacity group-hover/sidebar:opacity-0"
                       draggable={false}
                     />
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/sidebar:opacity-100">
+                    <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/sidebar:opacity-100">
                       <SidebarToggleIcon className="h-6 w-6 text-msa-text-2" />
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                 </Tooltip>
                 <MsaButton
                   variant="primary"

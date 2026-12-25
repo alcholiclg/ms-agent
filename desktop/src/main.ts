@@ -76,6 +76,12 @@ async function launch() {
   const win = window = new BrowserWindow({
     title: 'MS-Agent', width: 1320, height: 860, minWidth: 820, minHeight: 560,
     show: false, autoHideMenuBar: !mac,
+    // Keep the native controls. The overlay exposes their actual footprint
+    // to WebUI via CSS env(), including after a change in page zoom.
+    ...(mac && {
+      titleBarStyle: 'hidden', titleBarOverlay: true,
+      trafficLightPosition: { x: 16, y: 18 }
+    }),
     icon: join(__dirname, 'logo.png'),
     webPreferences: {
       session: isolated, sandbox: true, contextIsolation: true,

@@ -416,7 +416,7 @@ export function ChatView({
   if (!showWorkspace) {
     return (
       <WorkspaceFilesProvider projectId={null}>
-        <div className="flex h-full min-h-0">
+        <div className="msa-new-chat flex h-full min-h-0">
           <section className="@container relative flex min-h-0 min-w-0 flex-1" style={railLayoutStyle}>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {chatPanel}
