@@ -241,6 +241,13 @@ def _lock(fd):
 
 
 def _gate(tree: Path) -> Path:
+    if os.name == 'nt':
+        # A staged project deletion must rename its directory while still
+        # holding every skill gate. Windows blocks the rename when the byte
+        # range lock is open inside that directory. Use the same stable key
+        # across SDK homes sharing one mounted workspace.
+        key = hashlib.sha256(os.path.normcase(str(tree.resolve())).encode()).hexdigest()
+        return _admission_directory() / 'content' / key
     return tree.parent / 'skill-state' / 'content-gate'
 
 

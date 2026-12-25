@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from ms_agent.utils.file_lock import file_lock, locked
 
@@ -225,6 +226,10 @@ def delete_project(pid: str) -> None:
             sidecar.reconcile_project_drops(manager)
 
     try:
+        if os.name == "nt" and manager.get(pid) is not None:
+            # Close native watcher handles before Windows renames a project.
+            # Release again after staging to invalidate any concurrent refresh.
+            skill_index.release(f"project:{pid}")
         with manager.staged_delete(pid, on_rollback=restore_metadata) as proj:
             if proj is None:
                 raise NotFound("Project not found.")
