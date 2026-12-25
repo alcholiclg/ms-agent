@@ -123,12 +123,13 @@ async function launch() {
   })
   await win.loadURL(address)
   if (smoke) {
-    await win.loadURL(address + '/settings/models')
+    if (new URL(contents.getURL()).pathname === '/') await win.loadURL(address + '/settings/models')
     const ok = await contents.executeJavaScript(`
       (async () => document.styleSheets.length > 0 &&
         !!document.querySelector('button') && typeof require === 'undefined' &&
         (await (await fetch('/api/health')).json()).status === 'ok' &&
-        (await (await fetch('/api/providers')).json()).data.length > 0)()
+        (location.pathname === '/recovery' || location.pathname === '/login' ||
+         (await (await fetch('/api/providers')).json()).data.length > 0))()
     `)
     if (!ok) throw new Error('Packaged smoke check failed')
     console.log('MS-Agent Desktop smoke passed')

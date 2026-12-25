@@ -19,6 +19,9 @@ from starlette.responses import Response
 
 from app.main import app
 
+# Settings are loaded. Keep login credentials out of tool subprocesses.
+os.environ.pop('MS_AGENT_WEBUI_PASSWORD', None)
+
 
 class PrivateAPI:
     def __init__(self):

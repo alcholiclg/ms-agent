@@ -24,9 +24,14 @@ async function ready(service: Endpoint, signal: AbortSignal) {
     if (!response.ok) throw new Error('WebUI failed readiness check')
     return response
   }
-  if ((await (await get('/api/health')).json()).status !== 'ok') throw new Error('API unavailable')
+  const health = await (await get('/api/health')).json()
+  if (health.status !== 'ok') throw new Error('API unavailable')
+  // Never forward credentials through redirects. Render the actual landing
+  // page directly when WebUI requires sign-in or project recovery.
+  const auth = await (await get('/api/auth/status')).json()
+  const landing = auth.data.enabled ? '/login' : health.mode === 'recovery' ? '/recovery' : '/'
   const css = JSON.parse(readFileSync(join(frontend, 'build/client/antd/manifest.json'), 'utf8')).href
-  if (!/^\/assets\/antd\.[\w-]+\.css$/.test(css) || !(await (await get('/')).text()).includes(css)) {
+  if (!/^\/assets\/antd\.[\w-]+\.css$/.test(css) || !(await (await get(landing)).text()).includes(css)) {
     throw new Error('Invalid WebUI build')
   }
   const manifest = JSON.parse(readFileSync(join(frontend, 'build/webui-build.json'), 'utf8'))
@@ -45,8 +50,14 @@ export class Runtime {
     const timeout = setTimeout(() => this.controller.abort(), 120_000)
     try {
       const backend = await this.handshake('API', done => {
+        const env = childEnv()
+        for (const key of ['MS_AGENT_WEBUI_AUTH_ENABLED', 'MS_AGENT_WEBUI_USERNAME',
+                           'MS_AGENT_WEBUI_PASSWORD', 'SSL_CERT_FILE', 'HTTPS_PROXY', 'HTTP_PROXY',
+                           'NO_PROXY', 'ALL_PROXY']) {
+          if (process.env[key]) env[key] = process.env[key]!
+        }
         const child = spawn(python, ['-I', '-B', '-X', 'utf8', join(root, 'backend.py')], {
-          cwd: app.getPath('userData'), windowsHide: true, env: childEnv(),
+          cwd: app.getPath('userData'), windowsHide: true, env,
           detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe']
         })
         const closed = new Promise<void>(resolve => child.once('close', () => resolve()))

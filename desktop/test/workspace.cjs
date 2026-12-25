@@ -13,16 +13,28 @@ const packaged = process.env.DESKTOP_EXECUTABLE
 const live = process.env.DESKTOP_LIVE_MODELS
 const userData = '--user-data-dir=' + path.join(temp, 'profile')
 
-async function start() {
+async function start(recover = false) {
+  const password = require('node:crypto').randomUUID()
   const instance = await electron.launch({
     executablePath: packaged || require('electron'),
     args: packaged ? [userData] : [userData, '.'],
-    env: { ...process.env, MS_AGENT_HOME: home },
+    env: { ...process.env, MS_AGENT_HOME: home, MS_AGENT_WEBUI_AUTH_ENABLED: String(recover),
+           MS_AGENT_WEBUI_USERNAME: 'admin', MS_AGENT_WEBUI_PASSWORD: recover ? password : '' },
     timeout: 90000
   })
   try {
     const page = await instance.firstWindow()
     page.setDefaultTimeout(25000)
+    if (recover) {
+      await page.waitForURL(/\/login\?/, { timeout: 120000 })
+      await page.locator('#password').fill(password)
+      await page.locator('button[type=submit]').click()
+      await page.waitForURL(/\/recovery$/)
+      for (const name of ['Restore default project', 'Back up and restore', 'Continue to WebUI']) {
+        await page.getByRole('button', { name, exact: true }).click()
+      }
+      console.log('Sign-in, confirmed backup and recovery OK')
+    }
     await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/, { timeout: 120000 })
     await page.locator('[contenteditable=true]:visible').first().waitFor()
     const origin = new URL(page.url()).origin
@@ -54,6 +66,13 @@ async function exercise(page, origin) {
     assert.equal(res.status(), 200)
     await page.locator('button:visible').first().waitFor()
     assert(!await page.getByText('Unexpected Application Error!').count())
+    if (route === 'appearance') {
+      await page.getByText('中文', { exact: true }).click()
+      await page.getByText('深色主题', { exact: true }).click()
+      await page.locator('html.dark').waitFor()
+      await page.getByText('English', { exact: true }).click()
+      await page.getByText('Dark theme', { exact: true }).waitFor()
+    }
   }
   console.log('Settings pages OK')
   await api(page, 'profile', 'PUT', { description: 'Desktop test' })
@@ -81,6 +100,14 @@ async function exercise(page, origin) {
   await api(page, files, 'POST', { path: 'notes.txt', content: 'hello' })
   const note = await api(page, files + '/notes.txt')
   await api(page, files + '/notes.txt', 'PUT', { content: '中文测试', expected_version: note.version })
+  await assert.rejects(
+    api(page, files + '/notes.txt', 'PUT', { content: 'stale', expected_version: note.version }),
+    /409/
+  )
+  await api(page, files, 'POST', { path: 'nested/原始.txt', content: 'test' })
+  await api(page, files + '/copy', 'POST', { src: 'nested', dst: 'tree' })
+  assert.equal((await api(page, files + '/tree/原始.txt')).content, 'test')
+  await api(page, files + '/tree', 'DELETE')
   await api(page, files + '/copy', 'POST', { src: 'notes.txt', dst: 'copy.txt' })
   await api(page, files + '/move', 'POST', { src: 'copy.txt', dst: 'renamed.txt' })
   await api(page, files + '/renamed.txt', 'DELETE')
@@ -120,17 +147,56 @@ async function exercise(page, origin) {
   return { base, files, session: created.id }
 }
 
+async function submit(page, prompt) {
+  const box = page.locator('[contenteditable=true]:visible').first()
+  await box.click()
+  await page.keyboard.insertText(prompt)
+  await page.keyboard.press('Enter')
+}
+
+async function toolsAndStop(page, origin, state) {
+  const proof = 'FILE' + Math.floor(10000 + Math.random() * 90000)
+  await api(page, state.files, 'POST', { path: 'input.txt', content: proof })
+  await api(page, state.base, 'PATCH', { permission_mode: 'ask' })
+  const route = 'sessions/' + state.session
+  const model = (await api(page, 'models'))[0]
+  await api(page, route + '/model', 'PATCH', { model_id: model.id })
+  await page.goto(origin + '/' + state.base + '/' + route)
+  await page.getByText(model.name, { exact: true }).first().waitFor()
+  const [receipt] = await Promise.all([
+    page.waitForResponse(res => res.url() === origin + '/api/chat/inputs'),
+    submit(page, 'Use only read_file to read input.txt, then write_file to copy its text ' +
+      'to output.txt. Do not use shell. Then reply with only the text you copied.')
+  ])
+  assert(receipt.ok(), 'Tool request rejected: ' + receipt.status())
+  const once = page.getByRole('button', { name: 'Run once', exact: true })
+  await once.waitFor({ timeout: 90000 })
+  await page.getByText(/output\.txt/).last().waitFor()
+  await once.click()
+  await page.getByText(proof, { exact: true }).last().waitFor({ timeout: 90000 })
+  const stop = page.getByRole('button', { name: 'Stop', exact: true })
+  await stop.waitFor({ state: 'hidden', timeout: 90000 })
+  assert.equal((await api(page, state.files + '/output.txt')).content.trim(), proof)
+  await api(page, route + '/context')
+  await api(page, route + '/plan')
+  await submit(page, 'Without tools, count from one to two hundred in words.')
+  await stop.waitFor()
+  const pending = page.waitForResponse(res => res.url() === origin + '/api/chat/interrupt')
+  await stop.click()
+  assert.equal((await (await pending).json()).data.stopped, true)
+  await stop.waitFor({ state: 'hidden' })
+  console.log('Live tool call, one-time approval, workspace write and stop OK')
+}
+
 async function chat(page, origin) {
   for (const model of await api(page, 'models')) {
     await api(page, 'agent-settings', 'PUT', { default_model_id: model.id })
     await page.goto(origin + '/')
     await page.getByText(model.name, { exact: true }).first().waitFor()
-    const reply = 'CHECK' + Math.floor(10000 + Math.random() * 90000)
-    const box = page.locator('[contenteditable=true]:visible').first()
-    await box.click()
-    await page.keyboard.insertText('Do not use tools. Reply with exactly ' + reply)
+    const units = Math.floor(10000 + Math.random() * 90000)
+    const reply = String(units + 51)
     const stream = page.waitForResponse(res => /\/api\/chat\/sessions\/[^/]+\/events/.test(res.url()), { timeout: 60000 })
-    await page.keyboard.press('Enter')
+    await submit(page, 'What is ' + units + ' plus 51? Please answer with just the unformatted integer.')
     const response = await stream
     assert.match(response.headers()['content-type'], /text\/event-stream/)
     await page.getByText(reply, { exact: true }).first().waitFor({ timeout: 90000 })
@@ -141,10 +207,10 @@ async function chat(page, origin) {
     const last = messages.at(-1)
     assert.equal(last.role, 'assistant')
     assert.equal(last.content.trim(), reply)
-    const exported = await page.evaluate(async path => {
+    const exported = await page.evaluate(async ({ path, reply }) => {
       const result = await fetch('/api/' + path + '/export?format=markdown')
-      return result.ok && (await result.text()).includes('CHECK')
-    }, route)
+      return result.ok && (await result.text()).includes(reply)
+    }, { path: route, reply })
     assert(exported)
     const fork = await api(page, route + '/fork', 'POST', {
       request_id: reply, after_seq: last.fork_after_seq
@@ -163,20 +229,29 @@ async function run() {
       { env: { ...process.env, MS_AGENT_WEBUI_INSTALLED: '1' } })
   }
   let state
-  let first = await start()
+  const first = await start()
   try {
     state = await exercise(first.page, first.origin)
-    if (live) await chat(first.page, first.origin)
+    state.history = await api(first.page, 'sessions', 'POST', { title: 'Recover me' })
+    if (live) {
+      await chat(first.page, first.origin)
+      await toolsAndStop(first.page, first.origin, state)
+    }
   } finally {
     await first.instance.close()
   }
   await assert.rejects(fetch(first.origin + '/api/health'))
-  const second = await start()
+  // Simulate missing metadata only inside the disposable profile.
+  fs.unlinkSync(path.join(home, 'projects/_default/.ms_agent/project.json'))
+  const second = await start(true)
   try {
+    await second.page.locator('html.dark').waitFor()
     assert.equal((await api(second.page, state.files + '/notes.txt')).content, '中文测试')
-    assert.equal((await api(second.page, 'sessions/' + state.session)).title, 'Saved')
+    assert.equal((await api(second.page, 'sessions/' + state.history.id)).title, 'Recover me')
     await api(second.page, state.base, 'DELETE')
     assert(!(await api(second.page, 'projects')).some(p => 'projects/' + p.id === state.base))
+    await api(second.page, 'auth/logout', 'POST')
+    assert.equal((await api(second.page, 'auth/status')).authenticated, false)
     console.log('Restart, persisted state and project cleanup OK')
   } finally {
     await second.instance.close()

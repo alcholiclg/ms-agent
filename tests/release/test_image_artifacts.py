@@ -248,4 +248,20 @@ def test_release_credentials_and_image_jobs_stay_separate():
     assert "github.event_name == 'workflow_dispatch'" in runner['if']
     checks = load('webui-check.yaml')
     assert 'pull_request' in checks['on']
+    # PR and release checks must stay on GitHub-hosted Ubuntu. The native
+    # desktop installers are an explicit manual operation with read-only access.
+    desktop = checks['jobs'].pop('desktop')
     assert all(job.get('runs-on', '').startswith('ubuntu-') for job in checks['jobs'].values())
+    assert desktop == {
+        'if': "github.event_name == 'workflow_dispatch' && inputs.desktop",
+        'uses': './.github/workflows/desktop.yaml',
+        'permissions': {'contents': 'read'},
+    }
+    installers = load('desktop.yaml')
+    assert set(installers['on']) == {'workflow_dispatch', 'workflow_call'}
+    assert installers['permissions'] == {'contents': 'read'}
+    assert 'secrets' not in json.dumps(installers)
+    job = installers['jobs']['package']
+    assert job['runs-on'] == '${{ matrix.runner }}'
+    assert {item['runner'] for item in job['strategy']['matrix']['include']} == {
+        'macos-latest', 'windows-latest', 'ubuntu-22.04'}

@@ -31,6 +31,9 @@ from app.core.filetypes import guess_type, is_binary_ext
 from app.schemas.chat import ChatFile
 from app.schemas.workspace import WorkspaceFile, WorkspaceFileCreate, WorkspaceFileUpdate
 
+if os.name == "nt":
+    from app.backends.ms_agent import workspace_windows as winfs
+
 _HIDDEN_TOP = {"sessions", ".fork-staging"}
 
 # Dot-directories that are framework internals and should never appear in the
@@ -112,6 +115,8 @@ def _ws(pid: str):
 
 def _safe_path(root: Path, rel: str) -> Path:
     original = Path(rel)
+    if os.name == "nt":
+        winfs.validate(original)
     if original.is_absolute() or ".." in original.parts:
         raise BadRequest("Invalid file path.")
     target = root / original
@@ -125,7 +130,7 @@ def _safe_path(root: Path, rel: str) -> Path:
         raise NotFound("File not found.")
     for candidate in (root, *[root.joinpath(*original.parts[:i])
                              for i in range(1, len(original.parts) + 1)]):
-        if candidate.is_symlink():
+        if candidate.is_symlink() or (os.name == "nt" and candidate.is_junction()):
             raise BadRequest("Symbolic link paths are not allowed.")
     return target
 
@@ -166,9 +171,13 @@ def _dir_flags() -> int:
 
 
 @contextmanager
-def _parent_fd(root: Path, target: Path, *, create: bool = False) -> Iterator[int]:
+def _parent_fd(root: Path, target: Path, *, create: bool = False) -> Iterator[int | None]:
     """Pin every ancestor, including the workspace root, without following links."""
     _safe_path(root, str(target.relative_to(root)))
+    if os.name == "nt":
+        with winfs.parents(root, target, create):
+            yield None
+        return
     flags = _dir_flags()
     fd = os.open(target.anchor, flags)
     try:
@@ -190,6 +199,12 @@ def _open_file(root: Path, target: Path, mode: str = "rb", *,
                exclusive: bool = False) -> BinaryIO:
     """Open the actual inode securely, not a path later reopened by a response."""
     with _parent_fd(root, target, create=mode == "wb") as parent:
+        if os.name == "nt":
+            if mode == "rb":
+                return winfs.read(target)
+            if mode == "wb" and exclusive:
+                return target.open("xb")
+            raise ValueError("Workspace writes must be exclusive")
         flags = os.O_RDONLY if mode == "rb" else os.O_RDWR
         if mode == "wb":
             flags |= os.O_CREAT
@@ -208,46 +223,58 @@ def _open_file(root: Path, target: Path, mode: str = "rb", *,
         raise
 
 
-def _stat(root: Path, target: Path) -> os.stat_result:
-    with _parent_fd(root, target) as parent:
-        result = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
-    if stat.S_ISLNK(result.st_mode):
+def _stat_at(target: Path, parent: int | None) -> os.stat_result:
+    result = target.lstat() if parent is None else os.stat(
+        target.name, dir_fd=parent, follow_symlinks=False)
+    if stat.S_ISLNK(result.st_mode) or (
+            os.name == "nt" and result.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise BadRequest("Symbolic link paths are not allowed.")
     return result
+
+
+def _stat(root: Path, target: Path) -> os.stat_result:
+    with _parent_fd(root, target) as parent:
+        return _stat_at(target, parent)
+
+
+@contextmanager
+def _directory(target: Path, parent: int | None):
+    if os.name == "nt":
+        with winfs.pin(target):
+            yield None
+        return
+    fd = os.open(target.name, _dir_flags(), dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def _walk(root: Path, start: Path) -> Iterator[tuple[Path, os.stat_result]]:
     """Enumerate only visible, non-link entries through pinned directories."""
 
-    def walk(directory: Path, fd: int):
-        with os.scandir(fd) as scan:
+    def walk(directory: Path, fd: int | None):
+        with os.scandir(directory if fd is None else fd) as scan:
             entries = sorted(scan, key=lambda e: e.name)
         for entry in entries:
             target = directory / entry.name
             try:
                 _safe_path(root, str(target.relative_to(root)))
-                metadata = entry.stat(follow_symlinks=False)
+                metadata = _stat_at(target, fd) if fd is None else entry.stat(follow_symlinks=False)
                 if stat.S_ISLNK(metadata.st_mode):
                     continue
                 if stat.S_ISDIR(metadata.st_mode):
-                    child = os.open(entry.name, _dir_flags(), dir_fd=fd)
-                    try:
-                        yield target, os.fstat(child)
+                    with _directory(target, fd) as child:
+                        yield target, target.lstat() if child is None else os.fstat(child)
                         yield from walk(target, child)
-                    finally:
-                        os.close(child)
                 elif stat.S_ISREG(metadata.st_mode):
                     yield target, metadata
             except (OSError, BadRequest, NotFound):
                 continue
 
     try:
-        with _parent_fd(root, start) as parent:
-            fd = os.open(start.name, _dir_flags(), dir_fd=parent)
-        try:
+        with _parent_fd(root, start) as parent, _directory(start, parent) as fd:
             yield from walk(start, fd)
-        finally:
-            os.close(fd)
     except (OSError, BadRequest, NotFound):
         return
 
@@ -348,7 +375,7 @@ def create_file(pid: str, body: WorkspaceFileCreate) -> WorkspaceFile:
         try:
             if body.kind == "folder":
                 with _parent_fd(ws.root, target, create=True) as parent:
-                    os.mkdir(target.name, dir_fd=parent)
+                    os.mkdir(target if parent is None else target.name, dir_fd=parent)
             else:
                 with _open_file(ws.root, target, "wb", exclusive=True) as dst:
                     dst.write(body.content.encode("utf-8"))
@@ -425,6 +452,15 @@ def _atomic_write(root: Path, target: Path, data: bytes,
                   expected_digest: str | None = None) -> os.stat_result:
     temporary = target.with_name(f"{_WRITE_PREFIX}{uuid4().hex}.tmp")
     with _parent_fd(root, target, create=original is None) as parent, ExitStack() as resources:
+        if os.name == "nt":
+            validate = None
+            if original is not None:
+                digest = _check_original(root, target, original, expected_digest)
+
+                def validate():
+                    _check_original(root, target, original, digest)
+
+            return winfs.write(target, temporary, data, validate)
         if original is not None:
             expected_digest = _check_original(root, target, original, expected_digest)
             original_fd = os.open(target.name, os.O_RDWR | os.O_NOFOLLOW
@@ -503,9 +539,10 @@ def delete_file(pid: str, path: str) -> None:
         target = _safe(ws, path)
         try:
             with _parent_fd(ws.root, target) as parent:
-                metadata = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
-                if stat.S_ISLNK(metadata.st_mode):
-                    raise BadRequest("Symbolic link paths are not allowed.")
+                if os.name == "nt":
+                    winfs.delete(target)
+                    return
+                metadata = _stat_at(target, parent)
                 if stat.S_ISDIR(metadata.st_mode):
                     if not shutil.rmtree.avoids_symlink_attacks:
                         raise BadRequest("Secure directory deletion is unsupported.")
@@ -549,25 +586,28 @@ def move_file(pid: str, src: str, dst: str) -> WorkspaceFile:
         with _parent_fd(ws.root, s) as source, _parent_fd(
                 ws.root, d, create=True) as destination:
             try:
-                os.stat(d.name, dir_fd=destination, follow_symlinks=False)
+                _stat_at(d, destination)
             except FileNotFoundError:
                 pass
             else:
                 raise Conflict("A file with this name already exists at the destination.")
-            os.rename(s.name, d.name, src_dir_fd=source, dst_dir_fd=destination)
+            if os.name == "nt":
+                s.rename(d)
+            else:
+                os.rename(s.name, d.name, src_dir_fd=source, dst_dir_fd=destination)
         return _entry(pid, ws.root, d)
 
 
 def _cleanup_copy_target(target: Path, parent, identity: os.stat_result) -> None:
     """Remove only our inode; rmtree could erase another writer's children."""
     try:
-        current = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
+        current = _stat_at(target, parent)
         if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
             raise Conflict("Copy destination changed before cleanup.")
     except FileNotFoundError:
         return
     remove = os.rmdir if stat.S_ISDIR(identity.st_mode) else os.unlink
-    remove(target.name, dir_fd=parent)
+    remove(target if parent is None else target.name, dir_fd=parent)
 
 
 def copy_file(pid: str, src: str, dst: str) -> WorkspaceFile:
@@ -597,9 +637,8 @@ def copy_file(pid: str, src: str, dst: str) -> WorkspaceFile:
             stack.callback(cleanup)
 
         def pin_directory(target, parent, stack):
-            fd = os.open(target.name, _dir_flags(), dir_fd=parent)
-            stack.callback(os.close, fd)
-            return os.fstat(fd)
+            fd = stack.enter_context(_directory(target, parent))
+            return target.lstat() if fd is None else os.fstat(fd)
 
         def create(target, is_dir):
             _safe(ws, target.relative_to(ws.root).as_posix())
@@ -608,14 +647,19 @@ def copy_file(pid: str, src: str, dst: str) -> WorkspaceFile:
             with ExitStack() as attempt:
                 parent = attempt.enter_context(context)
                 if is_dir:
-                    os.mkdir(target.name, dir_fd=parent)
-                    identity = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
+                    os.mkdir(target if parent is None else target.name, dir_fd=parent)
+                    identity = _stat_at(target, parent)
                     remember(target, parent, identity, attempt)
                     current = pin_directory(target, parent, attempt)
                     if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
                         raise Conflict("Copy destination changed during creation.")
                     resources.enter_context(attempt.pop_all())
                     return current
+                if os.name == "nt":
+                    output = target.open("xb")
+                    remember(target, parent, os.fstat(output.fileno()), attempt)
+                    resources.enter_context(attempt.pop_all())
+                    return output
                 fd = os.open(target.name, os.O_RDWR | os.O_CREAT | os.O_EXCL
                              | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666, dir_fd=parent)
                 remember(target, parent, os.fstat(fd), attempt)
@@ -659,8 +703,7 @@ def copy_file(pid: str, src: str, dst: str) -> WorkspaceFile:
                     parent = input_resources.enter_context(_parent_fd(ws.root, source))
                     # Pin/revalidate the starting folder: _walk intentionally
                     # suppresses inaccessible children, but not a missing source.
-                    fd = os.open(source.name, _dir_flags(), dir_fd=parent)
-                    input_resources.callback(os.close, fd)
+                    input_resources.enter_context(_directory(source, parent))
                 else:
                     incoming = input_resources.enter_context(_open_file(ws.root, source))
                 stem, suffix = (base.name, "") if directory else (base.stem, base.suffix)
