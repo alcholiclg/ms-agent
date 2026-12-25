@@ -126,7 +126,8 @@ class SkillChangeTracker:
                 *state.roots,
                 watch_filter=self._visible_filter(state.roots),
                 # FSEvents may never deliver notifications for isolated Mac roots.
-                force_polling=True if sys.platform == "darwin" else None,
+                # Native Windows watches can prevent directory renames.
+                force_polling=True if sys.platform in ("darwin", "win32") else None,
                 debounce=80,
                 step=20,
                 stop_event=state.stop_event,

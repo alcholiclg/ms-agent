@@ -83,8 +83,10 @@ class SkillHistoryMonitor:
                     self.stop_event.wait(2)
                     continue
                 rescan = time.monotonic() + 15
+                # The history monitor spans projects. A native Windows watch
+                # keeps the skills directory open across project deletion.
                 for batch in watch(*roots, watch_filter=None, stop_event=self.stop_event,
-                                   force_polling=True if sys.platform == "darwin" else None,
+                                   force_polling=True if sys.platform in ("darwin", "win32") else None,
                                    debounce=100, rust_timeout=500, yield_on_timeout=True):
                     now = time.monotonic()
                     for _, raw in batch:

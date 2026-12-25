@@ -75,3 +75,22 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.AppImage
             desktop/release/*.deb
+      - name: Install NSIS for the runner and exercise the installed app
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $installer = Get-Item release/MS-Agent-*.exe
+          $target = Join-Path $env:RUNNER_TEMP 'MS-Agent'
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S /currentuser /D=$target" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NSIS exited with $($setup.ExitCode)" }
+          $env:DESKTOP_EXECUTABLE = Join-Path $target 'MS-Agent.exe'
+          node test/workspace.cjs
+      - name: Exercise the AppImage payload and installed deb
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          release/MS-Agent-*.AppImage --appimage-extract > /dev/null
+          DESKTOP_EXECUTABLE="$PWD/squashfs-root/ms-agent-desktop" xvfb-run -a node test/workspace.cjs
+          sudo apt-get install -y ./release/MS-Agent-*.deb
+          DESKTOP_EXECUTABLE="$(command -v ms-agent-desktop)" xvfb-run -a node test/workspace.cjs
