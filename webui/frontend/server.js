@@ -259,40 +259,56 @@ app.all(
   })
 )
 
-const server = http.createServer(app)
-
-// Node caps a single request at 300 s by default, which would guillotine both a
-// long agent turn's SSE stream and a slow upload. Header timeouts stay on —
-// they only bound the request line, never the body.
-server.requestTimeout = 0
-server.on('connection', (socket) => socket.setNoDelay(true))
-
-// Port selection belongs to whoever spawns this (the launcher probes for a free
-// one), but probe-then-spawn always has a race window, so fail readably instead
-// of dumping a node stack trace on the user.
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`[webui] port ${PORT} is already in use on ${HOST}.`)
-    process.exit(1)
-  }
-  throw err
-})
-
-server.listen(PORT, HOST, () => {
-  // The launcher sets MS_AGENT_WEBUI_BANNER=0 and prints one URL itself, after
-  // the API answers. Two URLs in one terminal is what makes people open the
-  // wrong one, and this one is reachable a moment before the API behind it is.
-  if (process.env.MS_AGENT_WEBUI_BANNER !== '0') {
-    console.log(`[webui] http://${HOST}:${PORT}  (api -> ${API_TARGET.origin})`)
-  }
-})
-
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.once(signal, () => {
-    // Idle keep-alive sockets (browser tabs, and our own upstream pool) would
-    // otherwise hold `close` open until they time out on their own.
-    server.closeIdleConnections?.()
-    agent.destroy()
-    server.close(() => process.exit(0))
+// Electron imports this entry from a utility process. Let it guard every
+// request (including static assets) before Express or the API proxy sees it.
+export function startServer(authorize) {
+  const server = http.createServer((req, res) => {
+    if (authorize && !authorize(req)) {
+      res.writeHead(403).end()
+      return
+    }
+    app(req, res)
   })
+
+  // Node caps a single request at 300 s by default, which would guillotine both a
+  // long agent turn's SSE stream and a slow upload. Header timeouts stay on —
+  // they only bound the request line, never the body.
+  server.requestTimeout = 0
+  server.on('connection', (socket) => socket.setNoDelay(true))
+  server.listen(PORT, HOST)
+  return server
+}
+
+if (!process.parentPort) {
+  const server = startServer()
+
+  // Port selection belongs to whoever spawns this (the launcher probes for a free
+  // one), but probe-then-spawn always has a race window, so fail readably instead
+  // of dumping a node stack trace on the user.
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[webui] port ${PORT} is already in use on ${HOST}.`)
+      process.exit(1)
+    }
+    throw err
+  })
+
+  server.on('listening', () => {
+    // The launcher sets MS_AGENT_WEBUI_BANNER=0 and prints one URL itself, after
+    // the API answers. Two URLs in one terminal is what makes people open the
+    // wrong one, and this one is reachable a moment before the API behind it is.
+    if (process.env.MS_AGENT_WEBUI_BANNER !== '0') {
+      console.log(`[webui] http://${HOST}:${PORT}  (api -> ${API_TARGET.origin})`)
+    }
+  })
+
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, () => {
+      // Idle keep-alive sockets (browser tabs, and our own upstream pool) would
+      // otherwise hold `close` open until they time out on their own.
+      server.closeIdleConnections?.()
+      agent.destroy()
+      server.close(() => process.exit(0))
+    })
+  }
 }

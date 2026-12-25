@@ -1,0 +1,64 @@
+name: Desktop installers
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            executable: mac-arm64/MS-Agent.app/Contents/MacOS/MS-Agent
+          - runner: windows-latest
+            executable: win-unpacked/MS-Agent.exe
+          - runner: ubuntu-22.04
+            executable: linux-unpacked/ms-agent-desktop
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.7'
+          enable-cache: false
+      - name: Install frontend and desktop build tools
+        run: |
+          pnpm --dir webui/frontend install --frozen-lockfile --config.node-linker=hoisted
+          pnpm --dir desktop install --frozen-lockfile
+      - run: pnpm --dir desktop test
+      - run: pnpm --dir desktop dist
+      - name: Exercise the packaged app in a clean profile
+        working-directory: desktop
+        shell: bash
+        env:
+          DESKTOP_EXECUTABLE: ${{ github.workspace }}/desktop/release/${{ matrix.executable }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node test/workspace.cjs
+          else
+            node test/workspace.cjs
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MS-Agent-${{ matrix.runner }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.exe
+            desktop/release/*.AppImage
+            desktop/release/*.deb

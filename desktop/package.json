@@ -1,0 +1,27 @@
+{
+  "name": "ms-agent-desktop",
+  "version": "1.7.0",
+  "description": "MS-Agent desktop workspace",
+  "author": "ModelScope",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "out/main.js",
+  "packageManager": "pnpm@10.17.1",
+  "scripts": {
+    "compile": "tsc && node scripts/assets.cjs",
+    "dev": "pnpm compile && electron .",
+    "test": "pnpm compile && node --test test/*.test.cjs",
+    "e2e": "pnpm compile && node test/workspace.cjs",
+    "dist": "pnpm compile && pnpm --dir ../webui/frontend build:image && uv run --no-project --python 3.12 scripts/prepare.py && node node_modules/electron/install.js && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "26.1.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["electron"]
+  }
+}

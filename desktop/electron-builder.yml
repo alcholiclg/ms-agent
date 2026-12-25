@@ -1,0 +1,34 @@
+appId: org.modelscope.msagent
+productName: MS-Agent
+asar: true
+electronDist: node_modules/electron/dist
+npmRebuild: false
+directories:
+  output: release
+files:
+  - out/**/*.js
+  - loading.html
+  - out/logo.png
+extraResources:
+  - from: runtime
+    to: runtime
+    filter: ["**/*", "!**/__pycache__/**", "!**/*.pyc"]
+mac:
+  icon: out/icon.icns
+  category: public.app-category.developer-tools
+  target: dmg
+  identity: "-"
+  hardenedRuntime: false
+win:
+  target: nsis
+  icon: ../webui/frontend/public/favicon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  executableName: ms-agent-desktop
+  icon: out/icon.png
+  target: [AppImage, deb]
+  category: Development
+  maintainer: ModelScope <contact@modelscope.cn>
+artifactName: MS-Agent-${version}-${os}-${arch}.${ext}

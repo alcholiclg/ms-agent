@@ -14,6 +14,10 @@ on:
         value: ${{ jobs.check.outputs.version }}
   workflow_dispatch:
     inputs:
+      desktop:
+        description: 'Build and exercise desktop installers on macOS, Windows and Linux'
+        type: boolean
+        default: false
       dev_base_version:
         description: 'Development base X.Y.Z; blank uses the SDK version without rc suffix'
         type: string
@@ -29,6 +33,11 @@ permissions:
   actions: read
 
 jobs:
+  desktop:
+    if: github.event_name == 'workflow_dispatch' && inputs.desktop
+    uses: ./.github/workflows/desktop.yaml
+    permissions:
+      contents: read
   check:
     runs-on: ubuntu-22.04
     timeout-minutes: 35

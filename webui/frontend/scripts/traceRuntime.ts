@@ -208,7 +208,7 @@ for (const rel of fileList) {
   // Only dependencies: everything else the tree needs is in VERBATIM, and
   // leaving the rest out keeps stray sources (`app/`, `public/`) from riding
   // along just because something referenced their path.
-  if (!rel.startsWith('node_modules/')) continue
+  if (!rel.split(path.sep).join('/').startsWith('node_modules/')) continue
   const src = path.join(root, rel)
   const dst = path.join(out, rel)
   fs.mkdirSync(path.dirname(dst), { recursive: true })
