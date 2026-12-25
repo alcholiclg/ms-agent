@@ -35,11 +35,24 @@ jobs:
         with:
           version: '0.13.7'
           enable-cache: false
+      - name: Check Windows project deletion and transaction rollback
+        if: runner.os == 'Windows'
+        env:
+          MS_AGENT_WEBUI_INSTALLED: '1'
+          MS_AGENT_MODEL_CATALOG: local
+          MS_AGENT_HOME: ${{ runner.temp }}/desktop-project-test
+        run: |
+          uv run --project webui/backend --locked --python 3.12 python -m pytest -q -vv --tb=short tests/project/test_manager.py::TestProjectManager::test_delete_removes_project webui/backend/tests/test_workspace.py::test_failed_project_metadata_write_keeps_workspace_for_retry
       - name: Install frontend and desktop build tools
         run: |
           pnpm --dir webui/frontend install --frozen-lockfile --config.node-linker=hoisted
           pnpm --dir desktop install --frozen-lockfile
       - run: pnpm --dir desktop test
+      - name: Exercise Windows development services before building NSIS
+        if: runner.os == 'Windows'
+        run: |
+          pnpm --dir webui/frontend build
+          pnpm --dir desktop e2e
       - run: pnpm --dir desktop dist
       - name: Exercise the packaged app in a clean profile
         working-directory: desktop

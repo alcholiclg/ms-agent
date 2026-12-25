@@ -22,6 +22,8 @@ async function start(recover = false) {
            MS_AGENT_WEBUI_USERNAME: 'admin', MS_AGENT_WEBUI_PASSWORD: recover ? password : '' },
     timeout: 90000
   })
+  // Keep tracebacks for the disposable, credential-free CI development run.
+  if (process.env.CI && !packaged && !live) instance.process().stderr?.pipe(process.stderr)
   try {
     const page = await instance.firstWindow()
     page.setDefaultTimeout(25000)
