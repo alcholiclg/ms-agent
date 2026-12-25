@@ -25,6 +25,8 @@ _close = _kernel.CloseHandle
 _close.argtypes = (win.HANDLE,)
 _info = _kernel.GetFileInformationByHandleEx
 _info.argtypes = (win.HANDLE, ctypes.c_int, win.LPVOID, win.DWORD)
+_set_info = _kernel.SetFileInformationByHandle
+_set_info.argtypes = _info.argtypes
 _replace = _kernel.ReplaceFileW
 _replace.argtypes = (win.LPCWSTR, win.LPCWSTR, win.LPCWSTR, win.DWORD,
                      win.LPVOID, win.LPVOID)
@@ -35,6 +37,9 @@ _FILE_READ_ATTRIBUTES = 0x80
 _GENERIC_READ = 0x80000000
 _OPEN_EXISTING = 3
 _SHARE_READ_WRITE = 3
+_SHARE_DELETE = 4
+_DELETE = 0x10000
+_FILE_DISPOSITION_INFO = 4
 _FILE_ATTRIBUTE_TAG_INFO = 9
 
 
@@ -47,10 +52,16 @@ def validate(relative: Path):
         raise BadRequest("Invalid Windows file path.")
 
 
-def _open(path: Path, *, directory: bool):
+def _open(path: Path, *, directory: bool, removing: bool = False):
     flags = _OPEN_REPARSE_POINT | (_BACKUP_SEMANTICS if directory else 0)
-    access = _FILE_READ_ATTRIBUTES if directory else _GENERIC_READ
-    handle = _create(str(path), access, _SHARE_READ_WRITE, None, _OPEN_EXISTING, flags, None)
+    access = _FILE_READ_ATTRIBUTES if directory or removing else _GENERIC_READ
+    share = _SHARE_READ_WRITE
+    if removing:
+        access |= _DELETE
+    elif not directory:
+        # A preview keeps the original file open while an editor replaces it.
+        share |= _SHARE_DELETE
+    handle = _create(str(path), access, share, None, _OPEN_EXISTING, flags, None)
     if handle == win.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -96,6 +107,8 @@ def read(path: Path):
         _close(handle)
         raise
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise BadRequest("Expected a regular file.")
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
@@ -131,13 +144,15 @@ def write(target, temporary, data, validate_original):
 
 
 def delete(target: Path):
-    info = target.lstat()
-    if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise BadRequest("Reparse points are not allowed.")
-    if stat.S_ISDIR(info.st_mode):
-        with pin(target):
+    directory = stat.S_ISDIR(target.lstat().st_mode)
+    handle = _open(target, directory=directory, removing=True)
+    try:
+        if directory:
             for child in target.iterdir():
                 delete(child)
-        target.rmdir()
-    else:
-        target.unlink()
+        # Mark the verified object for deletion before releasing its name.
+        remove = win.BOOLEAN(1)
+        if not _set_info(handle, _FILE_DISPOSITION_INFO, ctypes.byref(remove), ctypes.sizeof(remove)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _close(handle)

@@ -213,6 +213,7 @@ Install from [PyPI](https://pypi.org/project/ms-agent/), [Docker](https://github
 | :--- | :--- | :--- |
 | ☁️ **[Agent Playground](https://www.modelscope.cn/agents/playground)** | Zero-setup online trial directly on ModelScope | [Try modelscope.cn/agents/playground](https://www.modelscope.cn/agents/playground) |
 | 🖥️ **[WebUI](#webui)** | Local browser workspace with live execution visibility & file editing (Python 3.12+, Node 22.22.0+, pnpm) | `python -m pip install -U "ms-agent[webui]"` → `ms-agent ui` |
+| **[MS-Agent Desktop](desktop/README.md)** | Local Electron workspace with bundled WebUI and SDK | Build or download a DMG, Windows installer, AppImage or deb |
 | ⌨️ **[TUI / CLI / SDK](#terminal-and-sdk)** | Terminal sessions, scripts, or Python application integration (Python 3.10+) | `python -m pip install -U ms-agent` → `ms-agent` |
 | 🐳 **[Docker Image](https://github.com/modelscope/ms-agent/blob/release/1.7/docs/en/user-guide/deployment.md#docker)** | Zero host Python / Node setup for instant workspace deployment | `docker run ... ms-agent:1.7.0` ([Deployment guide](https://github.com/modelscope/ms-agent/blob/release/1.7/docs/en/user-guide/deployment.md#docker)) |
 

@@ -2,6 +2,7 @@
 import json
 import os
 import secrets
+import site
 import socket
 import sys
 import threading
@@ -9,7 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 if (ROOT / 'packages').is_dir():
-    sys.path.insert(0, str(ROOT / 'packages'))
+    # Process the bundled wheels' .pth files, in particular pywin32's
+    # DLL and win32/lib setup required by the MCP stdio transport.
+    site.addsitedir(str(ROOT / 'packages'))
 os.environ['MS_AGENT_WEBUI_INSTALLED'] = '1'
 os.environ['MS_AGENT_MODEL_CATALOG'] = 'local'
 
@@ -67,7 +70,9 @@ def serve():
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--check']:
+        from app.backends.ms_agent import mcp_health
         from ms_agent.version import __version__
+        assert mcp_health.MCPClient
         print(f'MS-Agent {__version__} desktop imports OK')
     else:
         serve()

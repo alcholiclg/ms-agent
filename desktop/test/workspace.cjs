@@ -59,7 +59,7 @@ async function api(page, route, method = 'GET', body) {
   }, { route, method, body })
 }
 
-async function exercise(page, origin) {
+async function exercise({ page, origin, instance }) {
   for (const route of ['models', 'appearance', 'personalization', 'search',
                         'mcp-skills?tab=mcps', 'mcp-skills?tab=skills']) {
     const res = await page.goto(origin + '/settings/' + route)
@@ -77,8 +77,12 @@ async function exercise(page, origin) {
   console.log('Settings pages OK')
   await api(page, 'profile', 'PUT', { description: 'Desktop test' })
   assert.equal((await api(page, 'profile')).description, 'Desktop test')
-  await api(page, 'search-settings')
-  await api(page, 'search-settings/providers')
+  const search = await api(page, 'search-settings')
+  const providers = await api(page, 'search-settings/providers')
+  assert(providers.some(item => item.id === search.provider))
+  await api(page, 'search-settings', 'PUT', { enabled: !search.enabled })
+  assert.equal((await api(page, 'search-settings')).enabled, !search.enabled)
+  await api(page, 'search-settings', 'PUT', { enabled: search.enabled })
   await api(page, 'model-catalog')
   const provider = await api(page, 'providers', 'POST', {
     id: 'desktop-test', name: 'Local test', base_url: 'http://127.0.0.1:1/v1', protocol: 'openai'
@@ -111,6 +115,11 @@ async function exercise(page, origin) {
   await api(page, files + '/copy', 'POST', { src: 'notes.txt', dst: 'copy.txt' })
   await api(page, files + '/move', 'POST', { src: 'copy.txt', dst: 'renamed.txt' })
   await api(page, files + '/renamed.txt', 'DELETE')
+  const saved = path.join(temp, 'workspace.zip')
+  await instance.evaluate(({ BrowserWindow }, file) => {
+    const { session } = BrowserWindow.getAllWindows()[0].webContents
+    session.once('will-download', (_, item) => item.setSavePath(file))
+  }, saved)
   await page.evaluate(async base => {
     const url = '/api/' + base + '/workspace/'
     const form = new FormData()
@@ -119,18 +128,32 @@ async function exercise(page, origin) {
     if (!upload.ok || (await (await fetch(url + 'raw/upload.txt')).text()) !== '附件') {
       throw Error('Upload or preview failed')
     }
-    const archive = new Uint8Array(await (await fetch(url + 'archive')).arrayBuffer())
-    if (archive[0] !== 80 || archive[1] !== 75) throw Error('Expected a ZIP file')
+    const archive = await (await fetch(url + 'archive')).blob()
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(archive)
+    link.download = 'workspace.zip'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
   }, base)
+  for (let i = 0; i < 100 && !fs.existsSync(saved); i++) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  assert.equal(fs.readFileSync(saved).readUInt32LE(), 0x04034b50)
   await api(page, base + '/memory/doc', 'PUT', { content: 'Desktop test' })
   assert.match((await api(page, base + '/memory/doc')).content, /Desktop test/)
   const scope = 'project:' + project.id
   const instruction = 'instructions?scope=' + encodeURIComponent(scope)
   const original = await api(page, instruction)
   await api(page, instruction, 'PUT', { content: 'Use plain text.', expected_content: original.content })
+  const endpoint = [process.execPath, path.join(__dirname, 'mcp.cjs')]
+    .map(file => JSON.stringify(file.replaceAll('\\', '/'))).join(' ')
   const server = await api(page, 'mcps', 'POST', {
-    scope, name: 'inactive', transport: 'stdio', endpoint: 'not-started', enabled: false
+    scope, name: 'fixture', transport: 'stdio', endpoint, enabled: true
   })
+  const probe = await api(page, 'mcps/' + server.id + '/health')
+  assert(probe.healthy && probe.level === 'connection', 'MCP initialization failed')
+  await api(page, 'mcps/' + server.id + '/reconnect', 'POST')
   await api(page, 'mcps/' + server.id, 'DELETE')
   const skill = await api(page, 'skills', 'POST', {
     name: 'example', scope, kind: 'bundle',
@@ -231,7 +254,7 @@ async function run() {
   let state
   const first = await start()
   try {
-    state = await exercise(first.page, first.origin)
+    state = await exercise(first)
     state.history = await api(first.page, 'sessions', 'POST', { title: 'Recover me' })
     if (live) {
       await chat(first.page, first.origin)

@@ -217,6 +217,7 @@
 | :--- | :--- | :--- |
 | ☁️ **[Agent 实验场](https://www.modelscope.cn/agents/playground)** | 零安装、在魔搭社区直接体验 MS-Agent 能力 | [立即体验 modelscope.cn/agents/playground](https://www.modelscope.cn/agents/playground) |
 | 🖥️ **[WebUI](#webui)** | 浏览器本地项目工作台，实时查看执行过程、编辑文件（Python 3.12+、Node 22.22.0+、pnpm） | `python -m pip install -U "ms-agent[webui]"` → `ms-agent ui` |
+| **[MS-Agent Desktop](desktop/README_ZH.md)** | 内置 WebUI 和 SDK 的本地 Electron 应用 | 构建或下载安装包，支持 DMG、Windows 安装程序、AppImage 或 deb |
 | ⌨️ **[TUI / CLI / SDK](#终端与-sdk)** | 终端持续协作、脚本自动化或嵌入 Python 应用（Python 3.10+） | `python -m pip install -U ms-agent` → `ms-agent` |
 | 🐳 **[Docker 镜像](https://github.com/modelscope/ms-agent/blob/release/1.7/docs/zh/user-guide/deployment.md#docker)** | 宿主机零 Python / Node 环境，一键启动工作台 | `docker run ... ms-agent:1.7.0`（见[部署指南](https://github.com/modelscope/ms-agent/blob/release/1.7/docs/zh/user-guide/deployment.md#docker)） |
 
